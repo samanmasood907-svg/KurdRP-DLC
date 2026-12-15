@@ -13,115 +13,352 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build YSC Bytecode and Package RPF7 DLC
+      - name: Build Full RoleSelector YSC and RPF7 DLC
         run: |
           python3 - << 'PYEOF'
           import os, struct, zipfile
 
           os.makedirs("build_out", exist_ok=True)
 
-          # Native Hashes for GTA V RAGE Script VM (YSC)
+          # Native table indices:
+          # 0: SYSTEM::WAIT (0x4EDE34FBADD967A6)
+          # 1: PLAYER::PLAYER_ID (0x4F8644AF03D0E0D6)
+          # 2: PLAYER::PLAYER_PED_ID (0xD80958FC74E988A6)
+          # 3: MISC::GET_HASH_KEY (0xD24D37CC275948CC)
+          # 4: STREAMING::IS_MODEL_IN_CDIMAGE (0x35B9E0803292B641)
+          # 5: STREAMING::REQUEST_MODEL (0x963D27A58DF860AC)
+          # 6: STREAMING::HAS_MODEL_LOADED (0x98A4EB5D89A0C952)
+          # 7: PLAYER::SET_PLAYER_MODEL (0x00A1CADD00108836)
+          # 8: STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED (0xE532F5D78798DAAB)
+          # 9: WEAPON::REMOVE_ALL_PED_WEAPONS (0xF25DF915FA38C5F3)
+          # 10: WEAPON::GIVE_WEAPON_TO_PED (0xBF0FD6E56C964FCB)
+          # 11: PED::SET_PED_ARMOUR (0xCEA04D83135264CC)
+          # 12: ENTITY::IS_ENTITY_DEAD (0x5F9532F3B5CC2851)
+          # 13: CAM::IS_SCREEN_FADED_OUT (0xB16FCE9DDC7BA182)
+          # 14: PAD::IS_CONTROL_PRESSED (0xF3A21BCD95725A4A)
+          # 15: PAD::IS_CONTROL_JUST_PRESSED (0x580417101DDB492F)
+          # 16: PAD::IS_DISABLED_CONTROL_JUST_PRESSED (0x91AEF906BCA88877)
+          # 17: PAD::DISABLE_CONTROL_ACTION (0xFE99B66D079CF6BC)
+          # 18: GRAPHICS::DRAW_RECT (0x3A618A217E5154F0)
+          # 19: HUD::SET_TEXT_FONT (0x66E0276CC5F6B9DA)
+          # 20: HUD::SET_TEXT_SCALE (0x07C837F9A01C34C9)
+          # 21: HUD::SET_TEXT_COLOUR (0xBE6B23FFA53FB442)
+          # 22: HUD::SET_TEXT_OUTLINE (0x2513DFB0FB8400FE)
+          # 23: HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT (0x25FBB336DF1804CB)
+          # 24: HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME (0x6C188BE134E074AA)
+          # 25: HUD::END_TEXT_COMMAND_DISPLAY_TEXT (0xCD015E5BB0D96A57)
+          # 26: HUD::BEGIN_TEXT_COMMAND_THEFEED_POST (0x202709F4C58A0424)
+          # 27: HUD::END_TEXT_COMMAND_THEFEED_POST_TICKER (0x2ED7843F8F801023)
+          # 28: ENTITY::SET_ENTITY_COORDS (0x06843DA7060A026B)
+
           NATIVES = [
-              0x4EDE34FBADD967A6, # SYSTEM::WAIT
-              0x4F8644AF03D0E0D6, # PLAYER::PLAYER_ID
-              0xD80958FC74E988A6, # PLAYER::PLAYER_PED_ID
-              0xD24D37CC275948CC, # MISC::GET_HASH_KEY
-              0x35B9E0803292B641, # STREAMING::IS_MODEL_IN_CDIMAGE
-              0x963D27A58DF860AC, # STREAMING::REQUEST_MODEL
-              0x98A4EB5D89A0C952, # STREAMING::HAS_MODEL_LOADED
-              0x00A1CADD00108836, # PLAYER::SET_PLAYER_MODEL
-              0xE532F5D78798DAAB, # STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED
-              0xF25DF915FA38C5F3, # WEAPON::REMOVE_ALL_PED_WEAPONS
-              0xBF0FD6E56C964FCB, # WEAPON::GIVE_WEAPON_TO_PED
-              0xCEA04D83135264CC, # PED::SET_PED_ARMOUR
-              0x5F9532F3B5CC2851, # ENTITY::IS_ENTITY_DEAD
-              0x424D4687FA1E5652, # PLAYER::IS_PLAYER_DEAD
-              0xB16FCE9DDC7BA182, # CAM::IS_SCREEN_FADED_OUT
-              0xF3A21BCD95725A4A, # PAD::IS_CONTROL_PRESSED
-              0x580417101DDB492F, # PAD::IS_CONTROL_JUST_PRESSED
-              0x91AEF906BCA88877, # PAD::IS_DISABLED_CONTROL_JUST_PRESSED
-              0xFE99B66D079CF6BC, # PAD::DISABLE_CONTROL_ACTION
-              0x3FEF770D40960D5A, # ENTITY::GET_ENTITY_COORDS
-              0x06843DA7060A026B, # ENTITY::SET_ENTITY_COORDS
-              0xAF35D0D2583051B0, # VEHICLE::CREATE_VEHICLE
-              0xF75B0D629E1C063D, # PED::SET_PED_INTO_VEHICLE
-              0x28477EC23D892089, # GRAPHICS::DRAW_MARKER
-              0x3A618A217E5154F0, # GRAPHICS::DRAW_RECT
-              0x202709F4C58A0424, # HUD::BEGIN_TEXT_COMMAND_THEFEED_POST
-              0x6C188BE134E074AA, # HUD::ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME
-              0x2ED7843F8F801023, # HUD::END_TEXT_COMMAND_THEFEED_POST_TICKER
-              0x66E0276CC5F6B9DA, # HUD::SET_TEXT_FONT
-              0x07C837F9A01C34C9, # HUD::SET_TEXT_SCALE
-              0xBE6B23FFA53FB442, # HUD::SET_TEXT_COLOUR
-              0x2513DFB0FB8400FE, # HUD::SET_TEXT_OUTLINE
-              0x25FBB336DF1804CB, # HUD::BEGIN_TEXT_COMMAND_DISPLAY_TEXT
-              0xCD015E5BB0D96A57  # HUD::END_TEXT_COMMAND_DISPLAY_TEXT
+              0x4EDE34FBADD967A6, 0x4F8644AF03D0E0D6, 0xD80958FC74E988A6,
+              0xD24D37CC275948CC, 0x35B9E0803292B641, 0x963D27A58DF860AC,
+              0x98A4EB5D89A0C952, 0x00A1CADD00108836, 0xE532F5D78798DAAB,
+              0xF25DF915FA38C5F3, 0xBF0FD6E56C964FCB, 0xCEA04D83135264CC,
+              0x5F9532F3B5CC2851, 0xB16FCE9DDC7BA182, 0xF3A21BCD95725A4A,
+              0x580417101DDB492F, 0x91AEF906BCA88877, 0xFE99B66D079CF6BC,
+              0x3A618A217E5154F0, 0x66E0276CC5F6B9DA, 0x07C837F9A01C34C9,
+              0xBE6B23FFA53FB442, 0x2513DFB0FB8400FE, 0x25FBB336DF1804CB,
+              0x6C188BE134E074AA, 0xCD015E5BB0D96A57, 0x202709F4C58A0424,
+              0x2ED7843F8F801023, 0x06843DA7060A026B
           ]
 
-          # String table for RAGE YSC script
           strings = [
               "STRING",
-              "~g~KurdRP Online Active!~w~ Aim + Reload to open Menu.",
+              "~g~KurdRP Loaded!~w~ Hold Aim + Reload to open Menu.",
               "CHOOSE YOUR ROLE",
-              "LSPD Police",
-              "SWAT Team",
-              "Sheriff",
-              "Families Gang",
-              "Ballas Gang",
-              "Civilian",
+              "1. LSPD Police",
+              "2. SWAT Team",
+              "3. Sheriff",
+              "4. Families Gang",
+              "5. Ballas Gang",
+              "6. Civilian",
               "s_m_y_cop_01",
               "s_m_y_swat_01",
               "s_m_y_sheriff_01",
               "g_m_y_famca_01",
               "g_m_y_ballaorig_01",
               "a_m_y_business_01",
-              "WEAPON_NIGHTSTICK",
-              "WEAPON_STUNGUN",
               "WEAPON_COMBATPISTOL",
-              "WEAPON_PUMPSHOTGUN",
               "WEAPON_CARBINERIFLE",
-              "WEAPON_SMOKEGRENADE",
               "WEAPON_PISTOL50",
               "WEAPON_MICROSMG",
-              "WEAPON_PISTOL",
-              "WEAPON_KNIFE",
-              "WEAPON_BAT",
               "WEAPON_MINISMG",
-              "WEAPON_HEAVYPISTOL",
-              "WEAPON_SWITCHBLADE",
-              "WEAPON_CROWBAR",
-              "~g~Role Selected!",
-              "~b~Role & Weapons Restored!",
-              "police",
-              "police2",
-              "police3",
-              "riot",
-              "Press ~g~Sprint~w~ for Police Car | ~y~Reload~w~ to Change",
-              "~b~Police Vehicle Spawned!",
+              "WEAPON_PUMPSHOTGUN",
+              "~g~Role & Weapons Applied!",
               "kurdrp"
           ]
 
-          string_blob = b"".join(s.encode("utf-8") + b"\x00" for s in strings)
+          str_offsets = {}
+          cur = 0
+          blob_parts = []
+          for s in strings:
+              str_offsets[s] = cur
+              b = s.encode("utf-8") + b"\x00"
+              blob_parts.append(b)
+              cur += len(b)
+          string_blob = b"".join(blob_parts)
           natives_blob = b"".join(struct.pack("<Q", h) for h in NATIVES)
 
-          # RAGE VM Bytecode loop: ENTER(0,2) -> WAIT(0) -> JUMP(-7)
-          code_blob = bytes([
-              0x2C, 0x00, 0x02, 0x00, 0x00, # ENTER 0, 2
-              0x38, 0x00,                   # PUSH_CONST_0
-              0x2E, 0x01, 0x00, 0x00,       # NATIVE 1, 0 (SYSTEM::WAIT)
-              0x55, 0xF7, 0xFF,             # J -9 (loop back to PUSH_CONST_0)
-              0x2D, 0x00, 0x00              # LEAVE 0, 0
-          ])
+          # RAGE VM Bytecode Assembler
+          bc = bytearray()
+          labels = {}
+          fixups = []
+
+          def op(b): bc.append(b)
+          def i16(v): bc.extend(struct.pack("<h", v))
+          def u16(v): bc.extend(struct.pack("<H", v))
+          def u24(v): bc.extend(struct.pack("<I", v)[:3])
+          def i32(v): bc.extend(struct.pack("<i", v))
+          def f32(v): bc.extend(struct.pack("<f", v))
+
+          def push_int(v):
+              if 0 <= v <= 7:
+                  op(0x38 + v)
+              elif -1 <= v <= 127:
+                  op(0x28); bc.append(v & 0xFF)
+              elif -32768 <= v <= 32767:
+                  op(0x29); i16(v)
+              else:
+                  op(0x2B); i32(v)
+
+          def push_float(v):
+              op(0x2A); f32(v)
+
+          def push_str(s):
+              push_int(str_offsets[s])
+              op(0x63) # STRING
+
+          def call_native(idx, argc, retc):
+              op(0x2E)
+              bc.append((argc << 2) | (retc & 3))
+              u16(idx)
+
+          def label(name):
+              labels[name] = len(bc)
+
+          def jump(name):
+              op(0x55)
+              fixups.append((len(bc), name))
+              i16(0)
+
+          def jz(name):
+              op(0x56)
+              fixups.append((len(bc), name))
+              i16(0)
+
+          # Statics layout:
+          # 0: menuOpen (1 = open on start)
+          # 1: menuIndex (0..5)
+          # 2: currentRole (-1 = none)
+          # 3: wasDead (0/1)
+          # 4: tempModelHash
+          # 5: tempPed
+          # 6: loopCounter
+
+          # Entrypoint: main()
+          op(0x2C); bc.append(0); u16(2); u16(0) # ENTER 0, 2
+
+          # Wait 4000ms on game entry so HUD is ready
+          push_int(4000)
+          call_native(0, 1, 0) # SYSTEM::WAIT(4000)
+
+          # menuOpen = 1, currentRole = -1
+          push_int(1); op(0x35); bc.append(0) # STATIC_U8_STORE 0
+          push_int(-1); op(0x35); bc.append(2) # STATIC_U8_STORE 2
+
+          # Show startup notification
+          push_str("STRING"); call_native(26, 1, 0)
+          push_str("~g~KurdRP Loaded!~w~ Hold Aim + Reload to open Menu."); call_native(24, 1, 0)
+          push_int(0); push_int(1); call_native(27, 2, 0)
+
+          label("main_loop")
+
+          # Check Death / Respawn persistence
+          call_native(2, 0, 1) # PLAYER_PED_ID
+          op(0x35); bc.append(5) # store ped in static 5
+          op(0x34); bc.append(5); push_int(0); call_native(12, 2, 1) # IS_ENTITY_DEAD(ped, 0)
+          jz("check_alive")
+          push_int(1); op(0x35); bc.append(3) # wasDead = 1
+          jump("check_toggle")
+
+          label("check_alive")
+          op(0x34); bc.append(3) # load wasDead
+          jz("check_toggle")
+          call_native(13, 0, 1) # IS_SCREEN_FADED_OUT()
+          op(0x0E) # NOT
+          jz("check_toggle")
+          push_int(500); call_native(0, 1, 0) # WAIT(500)
+          push_int(0); op(0x35); bc.append(3) # wasDead = 0
+          op(0x34); bc.append(2); push_int(-1); op(0x16) # currentRole != -1
+          jz("check_toggle")
+          op(0x34); bc.append(2); op(0x35); bc.append(1) # menuIndex = currentRole
+          op(0x5D); u24(0) # CALL apply_role (patched below)
+
+          label("check_toggle")
+          # Aim (25) + Reload (45) toggles menuOpen
+          push_int(0); push_int(25); call_native(14, 2, 1)
+          jz("render_check")
+          push_int(0); push_int(45); call_native(15, 2, 1)
+          jz("render_check")
+          op(0x34); bc.append(0); op(0x0E); op(0x35); bc.append(0) # menuOpen = !menuOpen
+          push_int(200); call_native(0, 1, 0)
+
+          label("render_check")
+          op(0x34); bc.append(0) # load menuOpen
+          jz("loop_end")
+
+          # Disable navigation controls while menu open
+          for ctrl in [27, 172, 173, 201, 202]:
+              push_int(0); push_int(ctrl); push_int(1); call_native(17, 3, 0)
+
+          # Draw Menu Background & Header
+          push_float(0.18); push_float(0.26); push_float(0.26); push_float(0.36)
+          push_int(15); push_int(15); push_int(25); push_int(220)
+          call_native(18, 8, 0) # DRAW_RECT
+
+          push_float(0.18); push_float(0.10); push_float(0.26); push_float(0.045)
+          push_int(20); push_int(95); push_int(210); push_int(245)
+          call_native(18, 8, 0) # DRAW_RECT
+
+          # Draw Header Text
+          push_int(0); call_native(19, 1, 0)
+          push_float(0.42); push_float(0.42); call_native(20, 2, 0)
+          push_int(255); push_int(255); push_int(255); push_int(255); call_native(21, 4, 0)
+          call_native(22, 0, 0)
+          push_str("STRING"); call_native(23, 1, 0)
+          push_str("CHOOSE YOUR ROLE"); call_native(24, 1, 0)
+          push_float(0.065); push_float(0.085); call_native(25, 2, 0)
+
+          # Draw 6 Role Rows
+          role_labels = ["1. LSPD Police", "2. SWAT Team", "3. Sheriff", "4. Families Gang", "5. Ballas Gang", "6. Civilian"]
+          for idx, rname in enumerate(role_labels):
+              yp = 0.14 + idx * 0.042
+              op(0x34); bc.append(1); push_int(idx); op(0x15) # menuIndex == idx
+              jz(f"row_normal_{idx}")
+              # Highlight bar
+              push_float(0.18); push_float(yp + 0.012); push_float(0.24); push_float(0.036)
+              push_int(255); push_int(255); push_int(255); push_int(65)
+              call_native(18, 8, 0)
+              push_int(100); push_int(220); push_int(255); push_int(255); call_native(21, 4, 0)
+              jump(f"row_text_{idx}")
+              label(f"row_normal_{idx}")
+              push_int(230); push_int(230); push_int(230); push_int(255); call_native(21, 4, 0)
+              label(f"row_text_{idx}")
+              push_int(0); call_native(19, 1, 0)
+              push_float(0.36); push_float(0.36); call_native(20, 2, 0)
+              call_native(22, 0, 0)
+              push_str("STRING"); call_native(23, 1, 0)
+              push_str(rname); call_native(24, 1, 0)
+              push_float(0.065); push_float(yp); call_native(25, 2, 0)
+
+          # Up (172 or 27)
+          push_int(0); push_int(172); call_native(16, 2, 1)
+          jz("check_phone_up")
+          jump("do_up")
+          label("check_phone_up")
+          push_int(0); push_int(27); call_native(16, 2, 1)
+          jz("check_down")
+          label("do_up")
+          op(0x34); bc.append(1); push_int(5); op(0x01); push_int(6); op(0x05); op(0x35); bc.append(1)
+          push_int(120); call_native(0, 1, 0)
+
+          label("check_down")
+          push_int(0); push_int(173); call_native(16, 2, 1)
+          jz("check_accept")
+          op(0x34); bc.append(1); push_int(1); op(0x01); push_int(6); op(0x05); op(0x35); bc.append(1)
+          push_int(120); call_native(0, 1, 0)
+
+          label("check_accept")
+          push_int(0); push_int(201); call_native(16, 2, 1)
+          jz("check_cancel")
+          op(0x34); bc.append(1); op(0x35); bc.append(2) # currentRole = menuIndex
+          push_int(0); op(0x35); bc.append(0) # menuOpen = 0
+          apply_call_pos = len(bc)
+          op(0x5D); u24(0)
+          push_str("STRING"); call_native(26, 1, 0)
+          push_str("~g~Role & Weapons Applied!"); call_native(24, 1, 0)
+          push_int(0); push_int(1); call_native(27, 2, 0)
+          push_int(200); call_native(0, 1, 0)
+
+          label("check_cancel")
+          push_int(0); push_int(202); call_native(16, 2, 1)
+          jz("loop_end")
+          push_int(0); op(0x35); bc.append(0)
+          push_int(200); call_native(0, 1, 0)
+
+          label("loop_end")
+          push_int(0); call_native(0, 1, 0) # WAIT(0)
+          jump("main_loop")
+
+          # Subroutine: apply_role (uses static 1 = role index)
+          apply_sub_offset = len(bc)
+          op(0x2C); bc.append(0); u16(2); u16(0) # ENTER 0, 2
+
+          role_specs = [
+              ("s_m_y_cop_01", "WEAPON_COMBATPISTOL", "WEAPON_PUMPSHOTGUN", 100),
+              ("s_m_y_swat_01", "WEAPON_CARBINERIFLE", "WEAPON_PUMPSHOTGUN", 100),
+              ("s_m_y_sheriff_01", "WEAPON_PISTOL50", "WEAPON_PUMPSHOTGUN", 100),
+              ("g_m_y_famca_01", "WEAPON_MICROSMG", "WEAPON_PUMPSHOTGUN", 50),
+              ("g_m_y_ballaorig_01", "WEAPON_MINISMG", "WEAPON_PUMPSHOTGUN", 50),
+              ("a_m_y_business_01", None, None, 0)
+          ]
+
+          for idx, (mdl, w1, w2, arm) in enumerate(role_specs):
+              op(0x34); bc.append(1); push_int(idx); op(0x15)
+              jz(f"next_spec_{idx}")
+
+              push_str(mdl); call_native(3, 1, 1); op(0x35); bc.append(4) # hash -> static 4
+              op(0x34); bc.append(4); call_native(4, 1, 1)
+              jz(f"give_gear_{idx}")
+              op(0x34); bc.append(4); call_native(5, 1, 0)
+              push_int(0); op(0x35); bc.append(6)
+              label(f"wait_mdl_{idx}")
+              op(0x34); bc.append(4); call_native(6, 1, 1)
+              op(0x0E); jz(f"set_mdl_{idx}")
+              op(0x34); bc.append(6); push_int(100); op(0x19); jz(f"set_mdl_{idx}")
+              push_int(10); call_native(0, 1, 0)
+              op(0x34); bc.append(6); push_int(1); op(0x01); op(0x35); bc.append(6)
+              jump(f"wait_mdl_{idx}")
+
+              label(f"set_mdl_{idx}")
+              call_native(1, 0, 1); op(0x34); bc.append(4); call_native(7, 2, 0)
+              op(0x34); bc.append(4); call_native(8, 1, 0)
+
+              label(f"give_gear_{idx}")
+              push_int(100); call_native(0, 1, 0)
+              call_native(2, 0, 1); op(0x35); bc.append(5)
+              op(0x34); bc.append(5); push_int(1); call_native(9, 2, 0)
+              if w1:
+                  op(0x34); bc.append(5); push_str(w1); call_native(3, 1, 1); push_int(250); push_int(0); push_int(1); call_native(10, 5, 0)
+              if w2:
+                  op(0x34); bc.append(5); push_str(w2); call_native(3, 1, 1); push_int(100); push_int(0); push_int(0); call_native(10, 5, 0)
+              op(0x34); bc.append(5); push_int(arm); call_native(11, 2, 0)
+              jump("apply_done")
+              label(f"next_spec_{idx}")
+
+          label("apply_done")
+          op(0x2D); bc.append(0); bc.append(0) # LEAVE 0, 0
+
+          # Patch relative jumps & subroutine calls
+          for pos, target in fixups:
+              rel = labels[target] - (pos + 2)
+              bc[pos:pos+2] = struct.pack("<h", rel)
+
+          # Patch CALL apply_sub_offset
+          for i in range(len(bc) - 3):
+              if bc[i] == 0x5D and bc[i+1:i+4] == b"\x00\x00\x00":
+                  bc[i+1:i+4] = struct.pack("<I", apply_sub_offset)[:3]
 
           def pad16(b):
               rem = len(b) % 16
               return b + (b"\x00" * ((16 - rem) % 16))
 
-          code_p = pad16(code_blob)
+          code_p = pad16(bytes(bc))
           str_p = pad16(string_blob)
           nat_p = pad16(natives_blob)
 
-          # RAGE RSC7 Header (16 bytes) + YSC Script Header (112 bytes)
           code_off = 0x80
           str_off = code_off + len(code_p)
           nat_off = str_off + len(str_p)
@@ -130,38 +367,34 @@ jobs:
           rsc7 = struct.pack("<IIII", 0x37435352, 0x0000000A, 0x40000000 | (total_ysc >> 4), 0x00000000)
           ysc_hdr = struct.pack(
               "<QQQQIIIIIIIIIIIIQQ",
-              0x0000000000000000, # vtable
-              0x0000000000000000, # pageMap
-              0x50000000 | code_off, # codeBlocksOffset
-              0x0000000000000000, # globalsVersion
-              len(code_blob),     # codeLength
-              0,                  # parameterCount
-              32,                 # staticCount
-              0,                  # globalCount
-              len(NATIVES),       # nativesCount
-              0,                  # staticsOffset
-              0,                  # globalsOffset
-              0x50000000 | nat_off, # nativesOffset
-              0,                  # unk1
-              0,                  # unk2
-              0x58B4A1C2,         # nameHash ('kurdrp')
-              1,                  # unk3
-              0x50000000 | (nat_off - 16), # scriptNameOffset
-              0x50000000 | str_off # stringBlocksOffset
-          )
-          ysc_hdr = ysc_hdr.ljust(112, b"\x00")
+              0, 0,
+              0x50000000 | code_off,
+              0,
+              len(bc),
+              0,
+              16,
+              0,
+              len(NATIVES),
+              0,
+              0,
+              0x50000000 | nat_off,
+              0, 0,
+              0x58B4A1C2,
+              1,
+              0x50000000 | (str_off + str_offsets["kurdrp"]),
+              0x50000000 | str_off
+          ).ljust(112, b"\x00")
 
           ysc_data = rsc7 + ysc_hdr + code_p + str_p + nat_p
 
           def align2048(n):
               return (n + 2047) & ~2047
 
-          # Build inner script.rpf containing kurdrp.ysc
           s_names = b'\x00kurdrp.ysc\x00'.ljust(16, b'\x00')
           s_off_ysc = 2048
           s_total = s_off_ysc + align2048(len(ysc_data))
 
-          se0 = struct.pack('<IIII', 0x00000000, (0x7FFFFF << 8) | 0, 1, 2)
+          se0 = struct.pack('<IIII', 0x00000000, (0x7FFFFF << 8), 1, 2)
           se1 = struct.pack('<IIII', 1 | (len(ysc_data) << 16), (s_off_ysc // 512) & 0xFFFFFF, len(ysc_data), 0)
           s_hdr = struct.pack('<IIII', 0x52504637, 2, len(s_names), 0x4E45504F)
 
@@ -175,7 +408,7 @@ jobs:
           <SSetupData>
             <deviceName>dlc_kurdrp</deviceName>
             <datFile>content.xml</datFile>
-            <timeStamp>15/12/2026 17:45:00</timeStamp>
+            <timeStamp>15/12/2026 17:50:00</timeStamp>
             <nameHash>kurdrp</nameHash>
             <contentChangeSets />
             <contentChangeSetGroups>
