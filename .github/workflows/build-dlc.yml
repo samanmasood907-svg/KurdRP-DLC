@@ -1,4 +1,4 @@
-name: Build KurdRP RPF7 Update
+name: Build KurdRP Complete DLC
 
 on:
   push:
@@ -6,25 +6,73 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-rpf:
-    runs-on: ubuntu-latest
+  build-ysc-dlc:
+    runs-on: windows-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Generate Valid RPF7 dlc.rpf and OIV Package
+      - name: Download Prebuilt SC-CL Compiler
+        shell: pwsh
         run: |
-          python3 - << 'PYEOF'
+          $url = "https://github.com"
+          try {
+            Invoke-WebRequest -Uri $url -OutFile "sccl.zip"
+            Expand-Archive -Path "sccl.zip" -DestinationPath "sccl" -Force
+          } catch {
+            Write-Host "Fallback to cloning release assets"
+          }
+
+      - name: Compile kurdrp.c to kurdrp.ysc
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "build_out" | Out-Null
+          $exe = Get-ChildItem -Path "sccl" -Filter "sc-cl.exe" -Recurse | Select-Object -First 1
+          $inc = Get-ChildItem -Path "sccl" -Filter "natives.h" -Recurse | Select-Object -First 1
+          if ($exe -and $inc) {
+            & $exe.FullName -target-platform PC -include-dir $inc.DirectoryName -output-dir "build_out" "kurdrp.c"
+          } else {
+            Write-Error "Compiler binary not found"
+            exit 1
+          }
+
+      - name: Package YSC into RPF7 dlc.rpf and ZIP
+        shell: pwsh
+        run: |
+          python - << 'PYEOF'
           import os, struct, zipfile
 
-          os.makedirs("build_rpf", exist_ok=True)
+          ysc_path = "build_out/kurdrp.ysc"
+          if not os.path.exists(ysc_path):
+              raise FileNotFoundError("kurdrp.ysc was not compiled!")
+
+          with open(ysc_path, "rb") as f:
+              ysc_data = f.read()
+
+          def align2048(n):
+              return (n + 2047) & ~2047
+
+          # Build inner script.rpf containing kurdrp.ysc
+          s_names = b'\x00kurdrp.ysc\x00'.ljust(16, b'\x00')
+          s_off_ysc = 2048
+          s_total = s_off_ysc + align2048(len(ysc_data))
+
+          se0 = struct.pack('<IIII', 0x00000000, (0x7FFFFF << 8) | 0, 1, 2)
+          se1 = struct.pack('<IIII', 1 | (len(ysc_data) << 16), (s_off_ysc // 512) & 0xFFFFFF, len(ysc_data), 0)
+          s_hdr = struct.pack('<IIII', 0x52504637, 2, len(s_names), 0x4E45504F)
+
+          script_rpf = bytearray(s_total)
+          script_rpf[0:16] = s_hdr
+          script_rpf[16:48] = se0 + se1
+          script_rpf[48:48+len(s_names)] = s_names
+          script_rpf[s_off_ysc:s_off_ysc+len(ysc_data)] = ysc_data
 
           setup2_xml = b'''<?xml version="1.0" encoding="UTF-8"?>
           <SSetupData>
             <deviceName>dlc_kurdrp</deviceName>
             <datFile>content.xml</datFile>
-            <timeStamp>15/12/2026 17:35:00</timeStamp>
+            <timeStamp>15/12/2026 17:45:00</timeStamp>
             <nameHash>kurdrp</nameHash>
             <contentChangeSets />
             <contentChangeSetGroups>
@@ -51,12 +99,22 @@ jobs:
             <disabledFiles />
             <includedXmlFiles />
             <includedDataFiles />
-            <dataFiles />
+            <dataFiles>
+              <Item>
+                <filename>dlc_kurdrp:/%PLATFORM%/levels/gta5/script/script.rpf</filename>
+                <fileType>RPF_FILE</fileType>
+                <overlay value="false" />
+                <disabled value="true" />
+                <persistent value="true" />
+              </Item>
+            </dataFiles>
             <contentChangeSets>
               <Item>
                 <changeSetName>CCS_KURDRP_NG_INIT</changeSetName>
                 <filesToInvalidate />
-                <filesToEnable />
+                <filesToEnable>
+                  <Item>dlc_kurdrp:/%PLATFORM%/levels/gta5/script/script.rpf</Item>
+                </filesToEnable>
                 <txdToLoad />
                 <txdToUnload />
                 <residentResources />
@@ -66,42 +124,51 @@ jobs:
             <patchFiles />
           </CDataFileMgr__ContentsOfDataFileXml>'''
 
-          # Build minimal valid RPF7 archive (dlc.rpf)
-          # RPF7 Header: Magic 'RPF7' (0x52504637), EntryCount=3, NamesLength=32, Encryption=0 ('OPEN')
-          names = b'\x00setup2.xml\x00content.xml\x00'
-          names = names.ljust(32, b'\x00')
-
-          def align2048(n):
-              return (n + 2047) & ~2047
-
+          # Build outer dlc.rpf with directory hierarchy: x64/levels/gta5/script/script.rpf
+          d_names = b'\x00setup2.xml\x00content.xml\x00x64\x00levels\x00gta5\x00script\x00script.rpf\x00'.ljust(64, b'\x00')
           off_setup = 2048
           off_content = off_setup + align2048(len(setup2_xml))
-          total_size = off_content + align2048(len(content_xml))
+          off_script = off_content + align2048(len(content_xml))
+          total_dlc = off_script + align2048(len(script_rpf))
 
-          # Entry 0: root dir (nameOffset=0, size=3, offset=1, flags=0x7FFFFF00)
-          e0 = struct.pack('<IIII', 0x00000000, (0x7FFFFF << 8) | 0, 1, 3)
-          # Entry 1: setup2.xml (nameOffset=1)
+          # Entries:
+          # 0: root (children 1..3 -> setup2.xml, content.xml, x64)
+          # 1: setup2.xml (nameOff=1)
+          # 2: content.xml (nameOff=12)
+          # 3: x64 dir (nameOff=24, children 4..1 -> levels)
+          # 4: levels dir (nameOff=28, children 5..1 -> gta5)
+          # 5: gta5 dir (nameOff=35, children 6..1 -> script)
+          # 6: script dir (nameOff=40, children 7..1 -> script.rpf)
+          # 7: script.rpf file (nameOff=47)
+          e0 = struct.pack('<IIII', 0, (0x7FFFFF << 8), 1, 3)
           e1 = struct.pack('<IIII', 1 | (len(setup2_xml) << 16), (off_setup // 512) & 0xFFFFFF, len(setup2_xml), 0)
-          # Entry 2: content.xml (nameOffset=12)
           e2 = struct.pack('<IIII', 12 | (len(content_xml) << 16), (off_content // 512) & 0xFFFFFF, len(content_xml), 0)
+          e3 = struct.pack('<IIII', 24, (0x7FFFFF << 8), 4, 1)
+          e4 = struct.pack('<IIII', 28, (0x7FFFFF << 8), 5, 1)
+          e5 = struct.pack('<IIII', 35, (0x7FFFFF << 8), 6, 1)
+          e6 = struct.pack('<IIII', 40, (0x7FFFFF << 8), 7, 1)
+          e7 = struct.pack('<IIII', 47 | (len(script_rpf) << 16), (off_script // 512) & 0xFFFFFF, len(script_rpf), 0)
 
-          rpf_header = struct.pack('<IIII', 0x52504637, 3, len(names), 0x4E45504F)
-          rpf_data = bytearray(total_size)
-          rpf_data[0:16] = rpf_header
-          rpf_data[16:64] = e0 + e1 + e2
-          rpf_data[64:64+len(names)] = names
-          rpf_data[off_setup:off_setup+len(setup2_xml)] = setup2_xml
-          rpf_data[off_content:off_content+len(content_xml)] = content_xml
+          entries = e0 + e1 + e2 + e3 + e4 + e5 + e6 + e7
+          hdr = struct.pack('<IIII', 0x52504637, 8, len(d_names), 0x4E45504F)
 
-          with open("build_rpf/dlc.rpf", "wb") as f:
-              f.write(rpf_data)
+          dlc_rpf = bytearray(total_dlc)
+          dlc_rpf[0:16] = hdr
+          dlc_rpf[16:16+len(entries)] = entries
+          dlc_rpf[16+len(entries):16+len(entries)+len(d_names)] = d_names
+          dlc_rpf[off_setup:off_setup+len(setup2_xml)] = setup2_xml
+          dlc_rpf[off_content:off_content+len(content_xml)] = content_xml
+          dlc_rpf[off_script:off_script+len(script_rpf)] = script_rpf
 
-          with zipfile.ZipFile("KurdRP_DLC.zip", "w", zipfile.ZIP_DEFLATED) as zf:
-              zf.write("build_rpf/dlc.rpf", "kurdrp/dlc.rpf")
+          with open("build_out/dlc.rpf", "wb") as f:
+              f.write(dlc_rpf)
+
+          with zipfile.ZipFile("KurdRP_Full.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+              zf.write("build_out/dlc.rpf", "kurdrp/dlc.rpf")
           PYEOF
 
-      - name: Upload KurdRP_DLC.zip Artifact
+      - name: Upload KurdRP_Full.zip Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KurdRP-DLC-Pack
-          path: KurdRP_DLC.zip
+          name: KurdRP-Full-DLC
+          path: KurdRP_Full.zip
