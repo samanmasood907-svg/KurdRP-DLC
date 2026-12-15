@@ -7,40 +7,34 @@ on:
 
 jobs:
   build-ysc-dlc:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Prebuilt SC-CL Compiler
-        shell: pwsh
+      - name: Build SC-CL Compiler from Source
         run: |
-          $url = "https://github.com"
-          try {
-            Invoke-WebRequest -Uri $url -OutFile "sccl.zip"
-            Expand-Archive -Path "sccl.zip" -DestinationPath "sccl" -Force
-          } catch {
-            Write-Host "Fallback to cloning release assets"
-          }
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git python3 zip
+          git clone --depth 1 https://github.com sccl_src
+          mkdir -p sccl_src/build
+          cd sccl_src/build
+          cmake ..
+          make -j$(nproc)
 
       - name: Compile kurdrp.c to kurdrp.ysc
-        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "build_out" | Out-Null
-          $exe = Get-ChildItem -Path "sccl" -Filter "sc-cl.exe" -Recurse | Select-Object -First 1
-          $inc = Get-ChildItem -Path "sccl" -Filter "natives.h" -Recurse | Select-Object -First 1
-          if ($exe -and $inc) {
-            & $exe.FullName -target-platform PC -include-dir $inc.DirectoryName -output-dir "build_out" "kurdrp.c"
-          } else {
-            Write-Error "Compiler binary not found"
-            exit 1
-          }
+          mkdir -p build_out
+          ./sccl_src/build/bin/sc-cl \
+            -target-platform PC \
+            -include-dir ./sccl_src/include \
+            -output-dir ./build_out \
+            kurdrp.c
 
       - name: Package YSC into RPF7 dlc.rpf and ZIP
-        shell: pwsh
         run: |
-          python - << 'PYEOF'
+          python3 - << 'PYEOF'
           import os, struct, zipfile
 
           ysc_path = "build_out/kurdrp.ysc"
@@ -53,7 +47,6 @@ jobs:
           def align2048(n):
               return (n + 2047) & ~2047
 
-          # Build inner script.rpf containing kurdrp.ysc
           s_names = b'\x00kurdrp.ysc\x00'.ljust(16, b'\x00')
           s_off_ysc = 2048
           s_total = s_off_ysc + align2048(len(ysc_data))
@@ -124,22 +117,12 @@ jobs:
             <patchFiles />
           </CDataFileMgr__ContentsOfDataFileXml>'''
 
-          # Build outer dlc.rpf with directory hierarchy: x64/levels/gta5/script/script.rpf
           d_names = b'\x00setup2.xml\x00content.xml\x00x64\x00levels\x00gta5\x00script\x00script.rpf\x00'.ljust(64, b'\x00')
           off_setup = 2048
           off_content = off_setup + align2048(len(setup2_xml))
           off_script = off_content + align2048(len(content_xml))
           total_dlc = off_script + align2048(len(script_rpf))
 
-          # Entries:
-          # 0: root (children 1..3 -> setup2.xml, content.xml, x64)
-          # 1: setup2.xml (nameOff=1)
-          # 2: content.xml (nameOff=12)
-          # 3: x64 dir (nameOff=24, children 4..1 -> levels)
-          # 4: levels dir (nameOff=28, children 5..1 -> gta5)
-          # 5: gta5 dir (nameOff=35, children 6..1 -> script)
-          # 6: script dir (nameOff=40, children 7..1 -> script.rpf)
-          # 7: script.rpf file (nameOff=47)
           e0 = struct.pack('<IIII', 0, (0x7FFFFF << 8), 1, 3)
           e1 = struct.pack('<IIII', 1 | (len(setup2_xml) << 16), (off_setup // 512) & 0xFFFFFF, len(setup2_xml), 0)
           e2 = struct.pack('<IIII', 12 | (len(content_xml) << 16), (off_content // 512) & 0xFFFFFF, len(content_xml), 0)
