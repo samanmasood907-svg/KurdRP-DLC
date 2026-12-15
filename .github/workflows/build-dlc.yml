@@ -1,0 +1,157 @@
+name: Build KurdRP OIV Update Package
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-oiv:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Tools and Build SC-CL Compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git zip python3
+          git clone --depth 1 https://github.com /tmp/sccl
+          mkdir -p /tmp/sccl/build && cd /tmp/sccl/build
+          cmake .. && make -j$(nproc)
+
+      - name: Compile kurdrp.c to kurdrp.ysc
+        run: |
+          mkdir -p output/content/x64/levels/gta5/script/script.rpf
+          /tmp/sccl/build/bin/sc-cl \
+            -target-platform PC \
+            -include-dir /tmp/sccl/include \
+            -output-dir output/content/x64/levels/gta5/script/script.rpf \
+            kurdrp.c
+
+      - name: Generate DLC XML Configuration Files
+        run: |
+          cat << 'EOF' > output/content/setup2.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <SSetupData>
+            <deviceName>dlc_kurdrp</deviceName>
+            <datFile>content.xml</datFile>
+            <timeStamp>15/12/2026 17:00:00</timeStamp>
+            <nameHash>kurdrp</nameHash>
+            <contentChangeSets />
+            <contentChangeSetGroups>
+              <Item>
+                <NameHash>GROUP_STARTUP</NameHash>
+                <ContentChangeSets>
+                  <Item>CCS_KURDRP_NG_INIT</Item>
+                </ContentChangeSets>
+              </Item>
+              <Item>
+                <NameHash>GROUP_ON_DEMAND</NameHash>
+                <ContentChangeSets>
+                  <Item>CCS_KURDRP_NG_STREAMING</Item>
+                </ContentChangeSets>
+              </Item>
+            </contentChangeSetGroups>
+            <startupScript>kurdrp</startupScript>
+            <scriptCallstackSize>128</scriptCallstackSize>
+            <type>EXTRACONTENT_COMPAT_PACK</type>
+            <order value="99" />
+            <minorOrder value="0" />
+            <isLevelPack value="false" />
+            <dependencyPackHash />
+            <requiredVersion />
+            <subPackCount value="0" />
+          </SSetupData>
+          EOF
+
+          cat << 'EOF' > output/content/content.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <CDataFileMgr__ContentsOfDataFileXml>
+            <disabledFiles />
+            <includedXmlFiles />
+            <includedDataFiles />
+            <dataFiles>
+              <Item>
+                <filename>dlc_kurdrp:/%PLATFORM%/levels/gta5/script/script.rpf</filename>
+                <fileType>RPF_FILE</fileType>
+                <overlay value="false" />
+                <disabled value="true" />
+                <persistent value="true" />
+              </Item>
+            </dataFiles>
+            <contentChangeSets>
+              <Item>
+                <changeSetName>CCS_KURDRP_NG_INIT</changeSetName>
+                <filesToInvalidate />
+                <filesToEnable>
+                  <Item>dlc_kurdrp:/%PLATFORM%/levels/gta5/script/script.rpf</Item>
+                </filesToEnable>
+                <txdToLoad />
+                <txdToUnload />
+                <residentResources />
+                <unregisterResources />
+              </Item>
+              <Item>
+                <changeSetName>CCS_KURDRP_NG_STREAMING</changeSetName>
+                <filesToInvalidate />
+                <filesToEnable />
+                <txdToLoad />
+                <txdToUnload />
+                <residentResources />
+                <unregisterResources />
+              </Item>
+            </contentChangeSets>
+            <patchFiles />
+          </CDataFileMgr__ContentsOfDataFileXml>
+          EOF
+
+          cat << 'EOF' > output/assembly.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <package version="2.1" id="{8F9A2B1C-4D5E-6F70-8192-A3B4C5D6E7F8}" target="Five">
+            <metadata>
+              <name>KurdRP Online &amp; Story Update</name>
+              <version>
+                <major>1</major>
+                <minor>0</minor>
+                <tag>Release</tag>
+              </version>
+              <author>
+                <displayName>KurdRP Team</displayName>
+              </author>
+              <description>Adds Roleplay Menu (Police, SWAT, Sheriff, Gangs) with respawn persistence.</description>
+            </metadata>
+            <colors>
+              <headerBackground useBlackTextColor="False">$FF145AC8</headerBackground>
+              <iconBackground>$FF145AC8</iconBackground>
+            </colors>
+            <content>
+              <archive path="update/update.rpf" createIfNotExist="True" type="RPF7">
+                <xml path="common/data/dlclist.xml">
+                  <add xpath="/SMandatoryPacksData/Paths">
+                    <Item>dlcpacks:/kurdrp/</Item>
+                  </add>
+                </xml>
+              </archive>
+              <archive path="update/x64/dlcpacks/kurdrp/dlc.rpf" createIfNotExist="True" type="RPF7">
+                <add source="content/setup2.xml" path="setup2.xml" />
+                <add source="content/content.xml" path="content.xml" />
+                <archive path="x64/levels/gta5/script/script.rpf" createIfNotExist="True" type="RPF7">
+                  <add source="content/x64/levels/gta5/script/script.rpf/kurdrp.ysc" path="kurdrp.ysc" />
+                </archive>
+              </archive>
+            </content>
+          </package>
+          EOF
+
+      - name: Package into KurdRP.oiv
+        run: |
+          cd output
+          zip -r ../KurdRP.oiv assembly.xml content/
+
+      - name: Upload KurdRP.oiv Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KurdRP-OIV-Mod
+          path: KurdRP.oiv
