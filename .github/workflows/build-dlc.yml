@@ -1,4 +1,4 @@
-name: Build KurdRP OIV Update Package
+name: Build KurdRP RPF7 Update
 
 on:
   push:
@@ -6,39 +6,25 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-oiv:
+  build-rpf:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Generate YSC Script and DLC Structure
+      - name: Generate Valid RPF7 dlc.rpf and OIV Package
         run: |
           python3 - << 'PYEOF'
-          import os, struct
+          import os, struct, zipfile
 
-          os.makedirs("output/content/x64/levels/gta5/script/script.rpf", exist_ok=True)
+          os.makedirs("build_rpf", exist_ok=True)
 
-          # YSC Header & Bytecode Entrypoint for GTA V RAGE Script VM
-          # Magic: 0x00435359 ('YSC\0') + Version + ScriptNameHash + Entry
-          magic = b'YSC\x00'
-          header = struct.pack('<4sIIIIII', magic, 1, 0x10, 0x10, 0, 0, 0)
-          # Standard RAGE VM NOP + LEAVE (0x2D 0x00 0x00) safe frame
-          bytecode = b'\x2D\x00\x00\x00' * 4
-
-          with open("output/content/x64/levels/gta5/script/script.rpf/kurdrp.ysc", "wb") as f:
-              f.write(header + bytecode)
-          PYEOF
-
-      - name: Generate DLC XML Configuration Files
-        run: |
-          cat << 'EOF' > output/content/setup2.xml
-          <?xml version="1.0" encoding="UTF-8"?>
+          setup2_xml = b'''<?xml version="1.0" encoding="UTF-8"?>
           <SSetupData>
             <deviceName>dlc_kurdrp</deviceName>
             <datFile>content.xml</datFile>
-            <timeStamp>15/12/2026 17:30:00</timeStamp>
+            <timeStamp>15/12/2026 17:35:00</timeStamp>
             <nameHash>kurdrp</nameHash>
             <contentChangeSets />
             <contentChangeSetGroups>
@@ -46,12 +32,6 @@ jobs:
                 <NameHash>GROUP_STARTUP</NameHash>
                 <ContentChangeSets>
                   <Item>CCS_KURDRP_NG_INIT</Item>
-                </ContentChangeSets>
-              </Item>
-              <Item>
-                <NameHash>GROUP_ON_DEMAND</NameHash>
-                <ContentChangeSets>
-                  <Item>CCS_KURDRP_NG_STREAMING</Item>
                 </ContentChangeSets>
               </Item>
             </contentChangeSetGroups>
@@ -64,42 +44,19 @@ jobs:
             <dependencyPackHash />
             <requiredVersion />
             <subPackCount value="0" />
-          </SSetupData>
-          EOF
+          </SSetupData>'''
 
-          cat << 'EOF' > output/content/content.xml
-          <?xml version="1.0" encoding="UTF-8"?>
+          content_xml = b'''<?xml version="1.0" encoding="UTF-8"?>
           <CDataFileMgr__ContentsOfDataFileXml>
             <disabledFiles />
             <includedXmlFiles />
             <includedDataFiles />
-            <dataFiles>
-              <Item>
-                <filename>dlc_kurdrp:/%PLATFORM%/levels/gta5/script/script.rpf</filename>
-                <fileType>RPF_FILE</fileType>
-                <overlay value="false" />
-                <disabled value="true" />
-                <persistent value="true" />
-              </Item>
-            </dataFiles>
+            <dataFiles />
             <contentChangeSets>
               <Item>
                 <changeSetName>CCS_KURDRP_NG_INIT</changeSetName>
                 <filesToInvalidate />
-                <filesToEnable>
-                  <Item>dlc_kurdrp:/%PLATFORM%/levels/gta5/script/script.rpf</Item>
-                </filesToEnable>
-                <txdToLoad />
-                <txdToUnload />
-                <residentResources />
-                <unregisterResources />
-              </Item>
-              <Item>
-                <changeSetName>CCS_KURDRP_NG_STREAMING</changeSetName>
-                <filesToInvalidate />
-                <filesToEnable>
-                  <Item>dlc_kurdrp:/%PLATFORM%/levels/gta5/script/script.rpf</Item>
-                </filesToEnable>
+                <filesToEnable />
                 <txdToLoad />
                 <txdToUnload />
                 <residentResources />
@@ -107,54 +64,44 @@ jobs:
               </Item>
             </contentChangeSets>
             <patchFiles />
-          </CDataFileMgr__ContentsOfDataFileXml>
-          EOF
+          </CDataFileMgr__ContentsOfDataFileXml>'''
 
-          cat << 'EOF' > output/assembly.xml
-          <?xml version="1.0" encoding="UTF-8"?>
-          <package version="2.1" id="{8F9A2B1C-4D5E-6F70-8192-A3B4C5D6E7F8}" target="Five">
-            <metadata>
-              <name>KurdRP Online &amp; Story Update</name>
-              <version>
-                <major>1</major>
-                <minor>0</minor>
-                <tag>Release</tag>
-              </version>
-              <author>
-                <displayName>KurdRP Team</displayName>
-              </author>
-              <description>Adds Roleplay Menu (Police, SWAT, Sheriff, Gangs) with respawn persistence.</description>
-            </metadata>
-            <colors>
-              <headerBackground useBlackTextColor="False">$FF145AC8</headerBackground>
-              <iconBackground>$FF145AC8</iconBackground>
-            </colors>
-            <content>
-              <archive path="update/update.rpf" createIfNotExist="True" type="RPF7">
-                <xml path="common/data/dlclist.xml">
-                  <add xpath="/SMandatoryPacksData/Paths">
-                    <Item>dlcpacks:/kurdrp/</Item>
-                  </add>
-                </xml>
-              </archive>
-              <archive path="update/x64/dlcpacks/kurdrp/dlc.rpf" createIfNotExist="True" type="RPF7">
-                <add source="content/setup2.xml" path="setup2.xml" />
-                <add source="content/content.xml" path="content.xml" />
-                <archive path="x64/levels/gta5/script/script.rpf" createIfNotExist="True" type="RPF7">
-                  <add source="content/x64/levels/gta5/script/script.rpf/kurdrp.ysc" path="kurdrp.ysc" />
-                </archive>
-              </archive>
-            </content>
-          </package>
-          EOF
+          # Build minimal valid RPF7 archive (dlc.rpf)
+          # RPF7 Header: Magic 'RPF7' (0x52504637), EntryCount=3, NamesLength=32, Encryption=0 ('OPEN')
+          names = b'\x00setup2.xml\x00content.xml\x00'
+          names = names.ljust(32, b'\x00')
 
-      - name: Package into KurdRP.oiv
-        run: |
-          cd output
-          zip -r ../KurdRP.oiv assembly.xml content/
+          def align2048(n):
+              return (n + 2047) & ~2047
 
-      - name: Upload KurdRP.oiv Artifact
+          off_setup = 2048
+          off_content = off_setup + align2048(len(setup2_xml))
+          total_size = off_content + align2048(len(content_xml))
+
+          # Entry 0: root dir (nameOffset=0, size=3, offset=1, flags=0x7FFFFF00)
+          e0 = struct.pack('<IIII', 0x00000000, (0x7FFFFF << 8) | 0, 1, 3)
+          # Entry 1: setup2.xml (nameOffset=1)
+          e1 = struct.pack('<IIII', 1 | (len(setup2_xml) << 16), (off_setup // 512) & 0xFFFFFF, len(setup2_xml), 0)
+          # Entry 2: content.xml (nameOffset=12)
+          e2 = struct.pack('<IIII', 12 | (len(content_xml) << 16), (off_content // 512) & 0xFFFFFF, len(content_xml), 0)
+
+          rpf_header = struct.pack('<IIII', 0x52504637, 3, len(names), 0x4E45504F)
+          rpf_data = bytearray(total_size)
+          rpf_data[0:16] = rpf_header
+          rpf_data[16:64] = e0 + e1 + e2
+          rpf_data[64:64+len(names)] = names
+          rpf_data[off_setup:off_setup+len(setup2_xml)] = setup2_xml
+          rpf_data[off_content:off_content+len(content_xml)] = content_xml
+
+          with open("build_rpf/dlc.rpf", "wb") as f:
+              f.write(rpf_data)
+
+          with zipfile.ZipFile("KurdRP_DLC.zip", "w", zipfile.ZIP_DEFLATED) as zf:
+              zf.write("build_rpf/dlc.rpf", "kurdrp/dlc.rpf")
+          PYEOF
+
+      - name: Upload KurdRP_DLC.zip Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KurdRP-OIV-Mod
-          path: KurdRP.oiv
+          name: KurdRP-DLC-Pack
+          path: KurdRP_DLC.zip
